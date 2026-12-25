@@ -1,7 +1,7 @@
 {
   "name": "@eltociear/secrets-audit-mcp",
-  "version": "1.0.0",
-  "description": "MCP server that detects leaked credentials in source code. 32 provider rules, zero dependencies, single file.",
+  "version": "1.1.0",
+  "description": "Finds leaked credentials in files without printing them. Agent skill, command and MCP server. 39 rules, zero dependencies.",
   "bin": {
     "secrets-audit-mcp": "index.js"
   },
@@ -43,10 +43,6 @@
     "node": ">=14"
   },
   "funding": [
-    {
-      "type": "polar",
-      "url": "https://polar.sh/eltociear"
-    },
     {
       "type": "github",
       "url": "https://github.com/sponsors/eltociear"

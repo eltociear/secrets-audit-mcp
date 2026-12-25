@@ -1,0 +1,15 @@
+{
+  "name": "secrets-audit-mcp",
+  "description": "Find leaked credentials without printing them.",
+  "owner": {
+    "name": "Ikko Eltociear Ashimine"
+  },
+  "plugins": [
+    {
+      "name": "secrets-audit",
+      "source": "./",
+      "description": "Finds leaked API keys, tokens and private keys in files, without printing them. Local, no network.",
+      "category": "security"
+    }
+  ]
+}

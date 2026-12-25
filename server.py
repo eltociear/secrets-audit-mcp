@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 """
-secrets-audit MCP Server v1.0.0
+secrets-audit: MCP server and command line
 Detects leaked credentials and secrets in source code / configs.
 
 Zero dependencies. Single file. Python 3.6+.
 MCP protocol (JSON-RPC 2.0 over stdio).
 
-Usage:
-  Add to .mcp.json:
+Command line:
+  python3 server.py --path .            # exit 2 if a HIGH or CRITICAL secret is found
+  python3 server.py --path . --json
+
+MCP server, in .mcp.json:
   {
     "secrets-audit": {
       "type": "stdio",
@@ -23,7 +26,7 @@ import re
 import os
 import base64
 
-VERSION = "1.0.1"
+VERSION = "1.1.0"
 PROTOCOL_VERSION = "2024-11-05"
 SERVER_NAME = "secrets-audit"
 
@@ -153,11 +156,13 @@ def _line_no(text, pos):
     return text.count("\n", 0, pos) + 1
 
 
-def _context(text, pos, span=40):
-    start = max(0, pos - span)
-    end = min(len(text), pos + span)
-    s = text[start:end].replace("\n", " ")
-    return s
+def _context(masked, pos, matched, span=40):
+    """What comes before the match on its line, then the redacted match. Nothing after it is shown:
+    the line after a private key header is the key. `masked` has every match blanked out, so a
+    second secret on the same line is not shown either."""
+    start = max(masked.rfind("\n", 0, pos) + 1, pos - span)
+    # Long unbroken runs may be a secret no rule knows, or a line of a private key.
+    return re.sub(r"[A-Za-z0-9+/=_\-]{16,}", "***", masked[start:pos]) + _redact(matched)
 
 
 def _has_context(text, pos, terms):
@@ -169,14 +174,26 @@ def _has_context(text, pos, terms):
 
 
 def _redact(s):
-    """Mask middle of secret for safe display."""
+    """Enough to recognise the secret, not to use it. Short ones show no ending."""
+    s = s.replace("\n", " ")
     if len(s) <= 8:
         return "***"
-    return s[:4] + "***" + s[-4:]
+    return s[:4] + "***" + (s[-4:] if len(s) >= 24 else "")
+
+
+def _mask(text):
+    out = list(text)
+    for rule in RULES:
+        for m in re.finditer(rule["regex"], text):
+            for i in range(m.start(), m.end()):
+                if out[i] != "\n":
+                    out[i] = "*"
+    return "".join(out)
 
 
 def scan(text):
     findings = []
+    masked = None
     for rule in RULES:
         try:
             for m in re.finditer(rule["regex"], text):
@@ -185,13 +202,15 @@ def scan(text):
                 if rule.get("context_terms"):
                     if not _has_context(text, m.start(), rule["context_terms"]):
                         continue
+                if masked is None:
+                    masked = _mask(text)
                 findings.append({
                     "rule": rule["id"],
                     "name": rule["name"],
                     "severity": rule["severity"],
                     "line": _line_no(text, m.start()),
                     "matched": _redact(matched),
-                    "context": _context(text, m.start()),
+                    "context": _context(masked, m.start(), matched),
                 })
         except re.error:
             continue
@@ -275,7 +294,8 @@ TOOLS = [
 ]
 
 DEFAULT_SKIP = {".git", "node_modules", "__pycache__", "dist", "build", ".venv", "venv", ".next", ".cache", "target"}
-TEXT_EXTS = {".py", ".js", ".ts", ".tsx", ".jsx", ".rb", ".go", ".java", ".php", ".sh", ".yaml", ".yml",
+KEY_NAMES = {".npmrc", ".pypirc", ".netrc", ".pgpass", "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", "credentials"}
+TEXT_EXTS = {".pem", ".key", ".ipynb", ".properties", ".vue", ".svelte", ".mjs", ".cjs", ".tfvars", ".py", ".js", ".ts", ".tsx", ".jsx", ".rb", ".go", ".java", ".php", ".sh", ".yaml", ".yml",
              ".json", ".env", ".md", ".txt", ".rs", ".cpp", ".c", ".h", ".hpp", ".kt", ".swift", ".sql",
              ".tf", ".hcl", ".toml", ".ini", ".cfg", ".conf", ".xml", ".html", ".css"}
 
@@ -334,32 +354,66 @@ def handle_scan_directory(args):
         allowed = TEXT_EXTS
 
     reports = []
-    total_findings = 0
-    files_scanned = 0
-    files_with_findings = 0
-    for root, dirs, files in os.walk(path):
-        dirs[:] = [d for d in dirs if d not in DEFAULT_SKIP]
-        for fname in files:
-            ext = os.path.splitext(fname)[1].lower()
-            if allowed and ext not in allowed and fname != ".env":
-                continue
+    total_findings = files_scanned = 0
+    for full, r in scan_tree(path, allowed):
+        files_scanned += 1
+        if r["findings"]:
+            total_findings += len(r["findings"])
+            reports.append(format_report(r, path=full))
+
+    summary = "Scanned %d files. %d had findings. Total findings: %d." % (
+        files_scanned, len(reports), total_findings)
+    body = summary + "\n\n" + ("\n\n".join(reports) if reports else
+                               "Nothing found." if files_scanned else "Nothing was scanned.")
+    return {"content": [{"type": "text", "text": body}]}
+
+
+def scan_tree(path, allowed=None):
+    """Yield (file, result) for every text file under path, or for path itself."""
+    allowed = allowed or TEXT_EXTS
+    if os.path.isfile(path):
+        walk = [(os.path.dirname(path), [], [os.path.basename(path)])]
+    else:
+        walk = os.walk(path)
+    for root, dirs, files in walk:
+        dirs[:] = sorted(d for d in dirs if d not in DEFAULT_SKIP)
+        for fname in sorted(files):
             full = os.path.join(root, fname)
+            wanted = (full == path or os.path.splitext(fname)[1].lower() in allowed
+                      or fname.startswith(".env") or fname in KEY_NAMES)
+            if not wanted or not os.path.isfile(full):
+                continue
             try:
                 with open(full, "r", encoding="utf-8", errors="ignore") as f:
                     content = f.read(2 * 1024 * 1024)  # cap 2MB per file
-            except Exception:
+            except OSError:
                 continue
-            files_scanned += 1
-            r = scan(content)
-            if r["findings"]:
-                files_with_findings += 1
-                total_findings += len(r["findings"])
-                reports.append(format_report(r, path=full))
+            yield full, scan(content)
 
-    summary = "Scanned %d files. %d had findings. Total findings: %d." % (
-        files_scanned, files_with_findings, total_findings)
-    body = summary + "\n\n" + ("\n\n".join(reports) if reports else "All clear.")
-    return {"content": [{"type": "text", "text": body}]}
+
+def cli(argv):
+    """Exit codes: 0 nothing HIGH or above, 2 a HIGH or CRITICAL secret, 1 nothing could be scanned."""
+    import argparse
+    ap = argparse.ArgumentParser(prog="secrets-audit", description="Find leaked credentials in files. "
+                                 "Without arguments this is an MCP server on stdio.")
+    ap.add_argument("--path", required=True, help="file or directory")
+    ap.add_argument("--json", action="store_true", help="machine-readable output")
+    ap.add_argument("--version", action="version", version=VERSION)
+    args = ap.parse_args(argv)
+    scanned = list(scan_tree(args.path))
+    if not scanned:
+        sys.stderr.write("secrets-audit: nothing to scan at %s\n" % args.path)
+        return 1
+    found = [(p, r) for p, r in scanned if r["findings"]]
+    if args.json:
+        print(json.dumps({"version": VERSION, "files_scanned": len(scanned),
+                          "files": [dict(r, path=p) for p, r in found]}, indent=1))
+    else:
+        for p, r in found:
+            print(format_report(r, path=p))
+        print("Scanned %d files. %d had findings." % (len(scanned), len(found)))
+    bad = any(f["severity"] in ("HIGH", "CRITICAL") for _, r in found for f in r["findings"])
+    return 2 if bad else 0
 
 
 HANDLERS = {
@@ -412,6 +466,8 @@ def handle_request(req):
 
 
 def main():
+    if len(sys.argv) > 1:
+        sys.exit(cli(sys.argv[1:]))
     for line in sys.stdin:
         line = line.strip()
         if not line:

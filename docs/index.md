@@ -1,52 +1,80 @@
 ---
-title: secrets-audit-mcp — Leaked-secret scanner for MCP & AI agent code
-description: 32 provider rules. AWS, GCP, Azure, GitHub, Stripe, OpenAI, Anthropic, Slack and more. CLI / GitHub Action / Docker / MCP server.
+title: secrets-audit
+description: Find leaked API keys and private keys without printing them. Agent skill, command and MCP server.
 ---
 
-# secrets-audit-mcp
+# secrets-audit
 
-**Leaked-secret scanner for MCP servers, AI agent skills, and source trees.** 32 provider rules across cloud, payments, and AI APIs. Ships as a CLI, GitHub Action, multi-arch Docker image, and MCP server.
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](https://github.com/eltociear/secrets-audit-mcp/blob/main/LICENSE)
+[![MCP Registry](https://img.shields.io/badge/MCP_Registry-active-2da44e)](https://registry.modelcontextprotocol.io)
 
-[![GitHub stars](https://img.shields.io/github/stars/eltociear/secrets-audit-mcp?style=social)](https://github.com/eltociear/secrets-audit-mcp)
-[![License: MIT](https://img.shields.io/badge/license-MIT-green)](https://github.com/eltociear/secrets-audit-mcp/blob/main/LICENSE)
+**Let your coding agent look for leaked API keys without the keys ending up in the chat.** 39 rules,
+one Python file, no dependencies, no network. Works as an agent skill, a command and an MCP server.
 
----
-
-## Try it in 30 seconds
-
-```bash
-docker run --rm -v "$PWD:/work" ghcr.io/eltociear/secrets-audit-mcp:v1 --path /work
+```
+/plugin install secrets-audit --marketplace eltociear/secrets-audit-mcp
 ```
 
-```yaml
-# GitHub Action
-- uses: eltociear/secrets-audit-mcp@v1
-  with:
-    path: .
+Then ask: *"Are there any secrets in this repo before I push it?"*
+
+> **Update if you use 1.0.x.** It redacted the match but printed the surrounding text, which
+> contained the secret in clear. 1.1.0 shows only the redacted form.
+
+## Install
+
+| Where | How |
+|---|---|
+| Claude Code | `/plugin install secrets-audit --marketplace eltociear/secrets-audit-mcp` |
+| Codex, Cursor and other agents | `npx skills add eltociear/secrets-audit-mcp` |
+| Terminal or CI | `git clone https://github.com/eltociear/secrets-audit-mcp`, then `python3 secrets-audit-mcp/server.py --path .` |
+| Docker | `docker run --rm -v "$PWD:/work:ro" ghcr.io/eltociear/secrets-audit-mcp:1.1.0 --path /work` |
+| MCP server | see below |
+
+Exit codes: `0` nothing HIGH or above, `2` a HIGH or CRITICAL secret, `1` nothing could be scanned.
+`--json` gives machine-readable output.
+
+## When to use something else
+
+This reads files on disk and matches by shape. It does **not** read git history and does not check
+whether a key is live, so examples and test fixtures also match. For history, large repositories or
+pre-commit hooks use [gitleaks](https://github.com/gitleaks/gitleaks); to verify keys use
+[TruffleHog](https://github.com/trufflesecurity/trufflehog). We have not measured this scanner's
+false-alarm rate.
+
+## What it finds
+
+- **Cloud**: AWS access key and secret, Google API key and service account, Heroku, DigitalOcean, Cloudflare
+- **Code**: GitHub (personal, fine-grained, OAuth, app, refresh), npm, Docker Hub
+- **Payments**: Stripe secret and restricted keys
+- **Messaging**: Slack bot, user and webhook, Discord bot and webhook, Telegram, Twilio, SendGrid, Mailgun
+- **AI**: OpenAI, Anthropic, Hugging Face, Replicate
+- **Web3**: Ethereum private key, Alchemy, Infura
+- **Keys**: RSA, EC, OpenSSH, PGP and other PEM private keys
+- **Generic**: JWT, `secret = "..."` assignments
+
+`.git`, `node_modules`, `dist`, `build` and virtual environments are skipped. Files are read up to 2 MB.
+
+## MCP server
+
+```json
+{
+  "mcpServers": {
+    "secrets-audit": {
+      "type": "stdio",
+      "command": "python3",
+      "args": ["/path/to/secrets-audit-mcp/server.py"]
+    }
+  }
+}
 ```
 
----
+Tools: `scan` (text), `scan_file`, `scan_directory`.
 
-## Provider coverage (32 rules)
+## Related
 
-| Category | Providers |
-|----------|-----------|
-| Cloud | AWS access key + secret, GCP service-account JSON, Azure connection string, DigitalOcean token, Linode token |
-| AI APIs | OpenAI, Anthropic, Mistral, Cohere, Replicate, HuggingFace |
-| Payments | Stripe live + test, Square, PayPal client secret |
-| Code & infra | GitHub PAT + fine-grained, GitLab token, Bitbucket, npm token, Vercel, Netlify |
-| Messaging | Slack bot + user, Discord bot, Telegram bot, Twilio |
-| Databases | MongoDB Atlas, Supabase service role, PlanetScale |
-| Crypto / web3 | Alchemy, Infura, Moralis, Helius |
+- [skill-audit](https://github.com/eltociear/skill-audit-mcp): is this agent skill or MCP server malicious?
+- [supply-chain-audit](https://github.com/eltociear/supply-chain-audit): is this package, extension or action malicious?
 
----
+## License
 
-## Sibling tool
-
-- **[skill-audit-mcp](https://github.com/eltociear/skill-audit-mcp)** — covers 68 attack patterns (prompt injection, tool poisoning, RCE, exfiltration). Same delivery surface.
-
-Run them together for full coverage of MCP supply-chain risk.
-
----
-
-[GitHub](https://github.com/eltociear/secrets-audit-mcp) · [Docker](https://github.com/eltociear/secrets-audit-mcp/pkgs/container/secrets-audit-mcp) · [skill-audit-mcp](https://github.com/eltociear/skill-audit-mcp)
+MIT. See [LICENSE](https://github.com/eltociear/secrets-audit-mcp/blob/main/LICENSE).

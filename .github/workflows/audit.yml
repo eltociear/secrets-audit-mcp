@@ -32,6 +32,8 @@ jobs:
           print('OK')
           p.kill()
           EOF
+      - name: Tests
+        run: python3 -m unittest discover -s tests
       - name: Self-scan repo
         run: |
           python3 - <<'EOF'

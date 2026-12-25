@@ -1,52 +1,55 @@
 # secrets-audit-mcp
 
-[![smithery badge](https://smithery.ai/badge/eltociear/secrets-audit-mcp)](https://smithery.ai/server/eltociear/secrets-audit-mcp) [![MCP Registry](https://img.shields.io/badge/MCP_Registry-active-2da44e)](https://registry.modelcontextprotocol.io)
-
-> MCP server that detects leaked credentials in source code. Zero dependencies. Single file.
-
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
-[![Python 3.6+](https://img.shields.io/badge/python-3.6+-blue)](https://www.python.org/)
-[![MCP](https://img.shields.io/badge/MCP-2024--11--05-orange)](https://modelcontextprotocol.io/)
-[![Sister: skill-audit-mcp](https://img.shields.io/badge/sister-skill--audit--mcp-purple)](https://github.com/eltociear/skill-audit-mcp)
+[![MCP Registry](https://img.shields.io/badge/MCP_Registry-active-2da44e)](https://registry.modelcontextprotocol.io)
 
-Detects API keys, OAuth tokens, private keys, webhooks, and crypto wallet
-secrets across 30+ providers (AWS, GCP, GitHub, Stripe, OpenAI, Anthropic,
-Slack, Discord, Telegram, Twilio, SendGrid, Heroku, DigitalOcean, npm,
-HuggingFace, Replicate, Cloudflare, and more).
+**Let your coding agent look for leaked API keys without the keys ending up in the chat.** 39 rules,
+one Python file, no dependencies, no network. Works as an agent skill, a command and an MCP server.
 
-Companion to [skill-audit-mcp](https://github.com/eltociear/skill-audit-mcp)
-(behavioral patterns) — together they cover secrets + behaviors in one
-MCP toolchain.
+```
+/plugin install secrets-audit --marketplace eltociear/secrets-audit-mcp
+```
 
----
+Then ask: *"Are there any secrets in this repo before I push it?"*
 
-## Why
-
-Most secret scanners are giant Go binaries (trufflehog, gitleaks). This is
-a 500-line Python file that runs as an MCP stdio server, so any LLM agent
-(Claude Desktop, Cursor, Windsurf, Cline) can ask it `scan_directory` and
-get a structured report in their tool-call response.
-
-Use cases:
-- Pre-commit hook in CI
-- Agent-driven code review ("did this PR leak credentials?")
-- Audit a freshly-cloned repo before opening it in your shell
-- Inline scan during agent file edits
-
----
+> **Update if you use 1.0.x.** It redacted the match but printed the surrounding text, which
+> contained the secret in clear. 1.1.0 shows only the redacted form.
 
 ## Install
 
-```bash
-# Python (recommended)
-git clone https://github.com/eltociear/secrets-audit-mcp.git
-python3 secrets-audit-mcp/server.py  # stdio MCP server
+| Where | How |
+|---|---|
+| Claude Code | `/plugin install secrets-audit --marketplace eltociear/secrets-audit-mcp` |
+| Codex, Cursor and other agents | `npx skills add eltociear/secrets-audit-mcp` |
+| Terminal or CI | `git clone https://github.com/eltociear/secrets-audit-mcp`, then `python3 secrets-audit-mcp/server.py --path .` |
+| Docker | `docker run --rm -v "$PWD:/work:ro" ghcr.io/eltociear/secrets-audit-mcp:1.1.0 --path /work` |
+| MCP server | see below |
 
-# Or via npm wrapper (TBD)
-npm install -g @eltociear/secrets-audit-mcp
-```
+Exit codes: `0` nothing HIGH or above, `2` a HIGH or CRITICAL secret, `1` nothing could be scanned.
+`--json` gives machine-readable output.
 
-### MCP client config
+## When to use something else
+
+This reads files on disk and matches by shape. It does **not** read git history and does not check
+whether a key is live, so examples and test fixtures also match. For history, large repositories or
+pre-commit hooks use [gitleaks](https://github.com/gitleaks/gitleaks); to verify keys use
+[TruffleHog](https://github.com/trufflesecurity/trufflehog). We have not measured this scanner's
+false-alarm rate.
+
+## What it finds
+
+- **Cloud**: AWS access key and secret, Google API key and service account, Heroku, DigitalOcean, Cloudflare
+- **Code**: GitHub (personal, fine-grained, OAuth, app, refresh), npm, Docker Hub
+- **Payments**: Stripe secret and restricted keys
+- **Messaging**: Slack bot, user and webhook, Discord bot and webhook, Telegram, Twilio, SendGrid, Mailgun
+- **AI**: OpenAI, Anthropic, Hugging Face, Replicate
+- **Web3**: Ethereum private key, Alchemy, Infura
+- **Keys**: RSA, EC, OpenSSH, PGP and other PEM private keys
+- **Generic**: JWT, `secret = "..."` assignments
+
+`.git`, `node_modules`, `dist`, `build` and virtual environments are skipped. Files are read up to 2 MB.
+
+## MCP server
 
 ```json
 {
@@ -60,96 +63,13 @@ npm install -g @eltociear/secrets-audit-mcp
 }
 ```
 
----
+Tools: `scan` (text), `scan_file`, `scan_directory`.
 
-## Tools
+## Related
 
-| Tool | Use case |
-|---|---|
-| `scan` | Scan inline text/content |
-| `scan_file` | Scan a single file |
-| `scan_directory` | Scan a directory recursively (skips `.git`, `node_modules`, `__pycache__`, etc.) |
-
-All return a risk score (0-100), severity bucket (`CRITICAL`/`HIGH`/`MEDIUM`/`LOW`/`SAFE`),
-and per-finding details with line numbers and redacted matches.
-
----
-
-## Coverage
-
-**Providers** (32 rules total):
-
-- **Cloud**: AWS access/secret, GCP API key + service-account JSON, Heroku, DigitalOcean, Cloudflare
-- **Source/CI**: GitHub PAT/OAuth/App/Refresh/Fine-grained, npm tokens, Docker Hub PAT
-- **Payments**: Stripe secret + restricted
-- **Comms**: Slack bot/user/webhook, Discord bot/webhook, Telegram bot, Twilio, SendGrid, Mailgun
-- **AI/ML**: OpenAI, Anthropic, HuggingFace, Replicate
-- **Web3**: Ethereum private key (context-aware), Alchemy, Infura
-- **Keys**: RSA / EC / OpenSSH / PGP / generic PEM private keys
-- **Generic**: JWT, `apikey="..."` heuristic, generic secret assignments
-
-Each match is redacted (`AKIA***MPLE`) before being returned, so the report
-itself doesn't leak the secret to the next LLM hop.
-
----
-
-## CI usage
-
-```yaml
-- name: Secrets audit
-  run: |
-    python3 server.py <<EOF | jq -r '.result.content[0].text'
-    {"jsonrpc":"2.0","id":1,"method":"tools/call",
-     "params":{"name":"scan_directory","arguments":{"path":"."}}}
-    EOF
-```
-
-A first-class GitHub Action will ship as `eltociear/secrets-audit-action@v1`.
-
----
-
-## Sister project — skill-audit-mcp
-
-[skill-audit-mcp](https://github.com/eltociear/skill-audit-mcp) covers
-**behavioral malware patterns** (download-and-execute, prompt injection,
-credential exfiltration). Run both for full coverage:
-
-| Layer | Tool | Detects |
-|---|---|---|
-| Static behaviors | skill-audit-mcp | curl-pipe-sh, exfiltration, prompt injection (68 patterns) |
-| Static secrets | secrets-audit-mcp | leaked keys/tokens/PEMs (32 rules) |
-
----
-
-## Subscribe — security pulse
-
-[**Polar.sh — Security Pulse Monthly**](https://polar.sh/eltociear/products/security-pulse-monthly)
-ships a monthly briefing on new MCP server vulnerabilities, secrets-audit-mcp
-rule updates, and mitigation playbooks. $5/mo.
-
-[**Polar.sh — Pro Audit Stack**](https://polar.sh/eltociear/products/pro-audit-stack)
-adds 50 paid scan credits + Discord + custom rule submission. $20/mo.
-
----
+- [skill-audit](https://github.com/eltociear/skill-audit-mcp): is this agent skill or MCP server malicious?
+- [supply-chain-audit](https://github.com/eltociear/supply-chain-audit): is this package, extension or action malicious?
 
 ## License
 
 MIT. See [LICENSE](LICENSE).
-
-## Free MCP vs paid x402
-
-This MCP server is **free**. For server-side / batch / no-install use, the same scanner is a pay-per-call **x402** HTTP API: `POST https://eltociear-secrets-audit.hf.space/audit` ($0.01 USDC on Base) and `/audit/url` ($0.03). In the official MCP Registry as `io.github.eltociear/secrets-audit-mcp`.
-
-## Professional audit services
-
-Maintained by the same author — paid services on Polar (Stripe checkout):
-
-- **[MCP Security Audit Report — $5](https://buy.polar.sh/polar_cl_sut9rtngBRutEhBAGk1FmwRYSLrAebowkPw8g2C5Op7)** — one-off audit of your MCP server: 68 attack patterns, severity-rated PDF report with concrete fixes.
-- **[Security Pulse — $5/mo](https://buy.polar.sh/polar_cl_jKHyL3Ge9u5YGAsjgixp16UYrhU0WGldxvRmN03expZ)** ([annual $50](https://buy.polar.sh/polar_cl_rEcqwjLJ83vlfa3C8vhAtDLOa6fPVxWeHZyd31BdIPT)) — monthly briefing on newly disclosed MCP server vulnerabilities, scan stats across 100+ tracked repos, mitigation playbooks.
-- **[Pro Audit Stack — $20/mo](https://buy.polar.sh/polar_cl_C37THjfoFMdOnu6xc1TnMIezYNuBbbivXbvFb3DCpZa)** — for teams running MCP servers in CI/CD: 50 hosted scans/month, Discord access, 24h SLA on vulnerability questions.
-
-Full catalog: [polar.sh/eltociear](https://polar.sh/eltociear)
-
-### Also live: clean-read ($0.005 / call)
-
-Same operator, same x402 rails: **[clean-read](https://eltociear-skill-audit.hf.space/read)** turns any URL into clean Markdown for AI agents — fetches the page, strips nav/ads/boilerplate (trafilatura), returns the main content with title and word count. `POST https://eltociear-skill-audit.hf.space/read` — $0.005 USDC on Base, no signup.

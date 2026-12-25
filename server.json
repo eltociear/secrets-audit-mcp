@@ -1,16 +1,16 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.eltociear/secrets-audit-mcp",
-  "description": "Detects leaked secrets & API keys: 32+ provider rules (AWS, GitHub, Stripe, OpenAI…), zero deps.",
+  "description": "Finds leaked API keys and private keys in files without printing them. 39 rules, zero deps.",
   "repository": {
     "url": "https://github.com/eltociear/secrets-audit-mcp",
     "source": "github"
   },
-  "version": "1.0.2",
+  "version": "1.1.0",
   "packages": [
     {
       "registryType": "oci",
-      "identifier": "ghcr.io/eltociear/secrets-audit-mcp:1.0.1",
+      "identifier": "ghcr.io/eltociear/secrets-audit-mcp:1.1.0",
       "transport": {
         "type": "stdio"
       }
