@@ -16,7 +16,7 @@ jobs:
       packages: write   # push image to ghcr.io
       id-token: write   # GitHub OIDC for mcp-publisher
     env:
-      VERSION: "1.1.0"
+      VERSION: "1.2.0"
       IMAGE: ghcr.io/${{ github.repository_owner }}/secrets-audit-mcp
     steps:
       - uses: actions/checkout@v4

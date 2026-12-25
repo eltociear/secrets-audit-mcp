@@ -22,11 +22,12 @@ MCP server, in .mcp.json:
 
 import sys
 import json
+import math
 import re
 import os
 import base64
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 PROTOCOL_VERSION = "2024-11-05"
 SERVER_NAME = "secrets-audit"
 
@@ -40,14 +41,14 @@ RULES = [
     # AWS
     {"id": "aws_access_key_id", "name": "AWS Access Key ID", "severity": "CRITICAL",
      "regex": r"\b(AKIA|ASIA)[0-9A-Z]{16}\b"},
-    {"id": "aws_secret_key", "name": "AWS Secret Access Key", "severity": "CRITICAL",
+    {"id": "aws_secret_key", "name": "AWS Secret Access Key", "severity": "CRITICAL", "mixed": True,
      "regex": r"(?i)aws(.{0,20})?(secret|sk)(.{0,20})?[\"'`=:\s][\"'`]?([A-Za-z0-9/+=]{40})[\"'`]?"},
 
     # Google / GCP
     {"id": "gcp_api_key", "name": "Google API Key", "severity": "CRITICAL",
      "regex": r"\bAIza[0-9A-Za-z\-_]{35}\b"},
     {"id": "gcp_service_account", "name": "GCP Service Account JSON", "severity": "CRITICAL",
-     "regex": r"\"type\":\s*\"service_account\""},
+     "regex": r"\"type\":\s*\"service_account\"", "file_needs": r"\"private_key\"\s*:\s*\"-----BEGIN"},
 
     # GitHub
     {"id": "github_pat", "name": "GitHub Personal Access Token", "severity": "CRITICAL",
@@ -63,9 +64,11 @@ RULES = [
 
     # Stripe
     {"id": "stripe_secret_key", "name": "Stripe Secret Key", "severity": "CRITICAL",
-     "regex": r"\bsk_(?:live|test)_[0-9A-Za-z]{24,99}\b"},
+     "regex": r"\bsk_live_[0-9A-Za-z]{24,99}\b"},
     {"id": "stripe_restricted_key", "name": "Stripe Restricted Key", "severity": "CRITICAL",
-     "regex": r"\brk_(?:live|test)_[0-9A-Za-z]{24,99}\b"},
+     "regex": r"\brk_live_[0-9A-Za-z]{24,99}\b"},
+    {"id": "stripe_test_key", "name": "Stripe Test-mode Key", "severity": "MEDIUM",
+     "regex": r"\b[sr]k_test_[0-9A-Za-z]{24,99}\b"},
 
     # Slack
     {"id": "slack_bot_token", "name": "Slack Bot Token", "severity": "CRITICAL",
@@ -76,25 +79,33 @@ RULES = [
      "regex": r"https://hooks\.slack\.com/services/T[0-9A-Z]{8,}/B[0-9A-Z]{8,}/[0-9A-Za-z]{24,}"},
 
     # OpenAI / Anthropic / AI providers
-    {"id": "openai_key", "name": "OpenAI API Key", "severity": "CRITICAL",
-     "regex": r"\bsk-(?:proj-)?[A-Za-z0-9_\-]{32,}\b"},
+    {"id": "openai_key", "name": "OpenAI API Key", "severity": "CRITICAL", "mixed": True,
+     "regex": r"\bsk-(?!ant-|or-v1-)(?:proj-|svcacct-|admin-)?[A-Za-z0-9_\-]{32,}\b"},
     {"id": "anthropic_key", "name": "Anthropic API Key", "severity": "CRITICAL",
-     "regex": r"\bsk-ant-(?:api|admin)[0-9]{2}-[A-Za-z0-9_\-]{80,}\b"},
-    {"id": "huggingface_token", "name": "HuggingFace Token", "severity": "CRITICAL",
+     "regex": r"\bsk-ant-(?:api|admin|oat|ort)[0-9]{2}-[A-Za-z0-9_\-]{80,}\b"},
+    {"id": "huggingface_token", "name": "HuggingFace Token", "severity": "CRITICAL", "mixed": True,
      "regex": r"\bhf_[A-Za-z0-9]{30,}\b"},
     {"id": "replicate_token", "name": "Replicate API Token", "severity": "CRITICAL",
      "regex": r"\br8_[A-Za-z0-9]{37}\b"},
+    {"id": "openrouter_key", "name": "OpenRouter API Key", "severity": "CRITICAL",
+     "regex": r"\bsk-or-v1-[a-f0-9]{64}\b"},
+    {"id": "groq_key", "name": "Groq API Key", "severity": "CRITICAL",
+     "regex": r"\bgsk_[A-Za-z0-9]{52}\b"},
+    {"id": "xai_key", "name": "xAI API Key", "severity": "CRITICAL",
+     "regex": r"\bxai-[A-Za-z0-9]{80}\b"},
+    {"id": "perplexity_key", "name": "Perplexity API Key", "severity": "CRITICAL",
+     "regex": r"\bpplx-[A-Za-z0-9]{48}\b"},
 
     # Cloud / infra
     {"id": "heroku_api_key", "name": "Heroku API Key", "severity": "CRITICAL",
      "regex": r"(?i)heroku(.{0,20})?[\"'`=:\s][\"'`]?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})[\"'`]?"},
     {"id": "digitalocean_token", "name": "DigitalOcean Token", "severity": "CRITICAL",
      "regex": r"\bdop_v1_[a-f0-9]{64}\b"},
-    {"id": "cloudflare_api_token", "name": "Cloudflare API Token", "severity": "CRITICAL",
-     "regex": r"(?i)cf(.{0,5})?(api|token)(.{0,20})?[\"'`=:\s][\"'`]?([A-Za-z0-9_-]{40})[\"'`]?"},
+    {"id": "cloudflare_api_token", "name": "Cloudflare API Token", "severity": "CRITICAL", "mixed": True,
+     "regex": r"(?i)(?:\bcf|cloudflare)(.{0,5})?(api|token)(.{0,20})?[\"'`=:\s][\"'`]?([A-Za-z0-9_-]{40})[\"'`]?"},
 
     # Database / messaging
-    {"id": "twilio_sid", "name": "Twilio Account SID", "severity": "HIGH",
+    {"id": "twilio_sid", "name": "Twilio Account SID (an identifier, not a secret)", "severity": "LOW",
      "regex": r"\bAC[0-9a-f]{32}\b"},
     {"id": "sendgrid_key", "name": "SendGrid API Key", "severity": "CRITICAL",
      "regex": r"\bSG\.[A-Za-z0-9_\-]{22}\.[A-Za-z0-9_\-]{43}\b"},
@@ -103,20 +114,20 @@ RULES = [
 
     # Private keys
     {"id": "rsa_private_key", "name": "RSA Private Key", "severity": "HIGH",
-     "regex": r"-----BEGIN RSA PRIVATE KEY-----"},
+     "regex": r"-----BEGIN RSA PRIVATE KEY-----", "pem": True},
     {"id": "ec_private_key", "name": "EC Private Key", "severity": "HIGH",
-     "regex": r"-----BEGIN EC PRIVATE KEY-----"},
+     "regex": r"-----BEGIN EC PRIVATE KEY-----", "pem": True},
     {"id": "openssh_private", "name": "OpenSSH Private Key", "severity": "HIGH",
-     "regex": r"-----BEGIN OPENSSH PRIVATE KEY-----"},
+     "regex": r"-----BEGIN OPENSSH PRIVATE KEY-----", "pem": True},
     {"id": "pgp_private", "name": "PGP Private Key Block", "severity": "HIGH",
-     "regex": r"-----BEGIN PGP PRIVATE KEY BLOCK-----"},
+     "regex": r"-----BEGIN PGP PRIVATE KEY BLOCK-----", "pem": True},
     {"id": "generic_private_key", "name": "Generic Private Key", "severity": "HIGH",
-     "regex": r"-----BEGIN [A-Z ]*PRIVATE KEY-----"},
+     "regex": r"-----BEGIN (?!RSA |EC |OPENSSH )[A-Z ]*PRIVATE KEY-----", "pem": True},
 
     # Crypto / Web3
     {"id": "ethereum_private_key", "name": "Ethereum Private Key", "severity": "CRITICAL",
-     "regex": r"\b0x[a-fA-F0-9]{64}\b", "context_terms": ["private", "secret", "mnemonic", "wallet", "PRIVATE_KEY"]},
-    {"id": "alchemy_api_key", "name": "Alchemy API Key", "severity": "HIGH",
+     "regex": r"\b0x[a-fA-F0-9]{64}\b", "context_terms": ["private", "secret", "mnemonic"]},
+    {"id": "alchemy_api_key", "name": "Alchemy API Key", "severity": "HIGH", "mixed": True,
      "regex": r"(?i)alchemy(.{0,20})?[\"'`=:\s][\"'`]?([A-Za-z0-9_-]{32})[\"'`]?"},
     {"id": "infura_project_id", "name": "Infura Project ID", "severity": "MEDIUM",
      "regex": r"https://[a-z0-9-]+\.infura\.io/v3/[a-f0-9]{32}"},
@@ -126,12 +137,36 @@ RULES = [
      "regex": r"\beyJ[A-Za-z0-9_\-]+\.eyJ[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+\b"},
 
     # Generic high-entropy
-    {"id": "generic_secret_assign", "name": "Generic 'secret' Assignment", "severity": "LOW",
+    {"id": "generic_secret_assign", "name": "Generic 'secret' Assignment", "severity": "LOW", "random": True,
      "regex": r"(?i)(api[_-]?key|secret|passwd|password|token)\s*[=:]\s*[\"'`]([A-Za-z0-9_\-]{20,})[\"'`]"},
 
     # NPM
     {"id": "npm_token", "name": "npm Access Token", "severity": "CRITICAL",
      "regex": r"\bnpm_[A-Za-z0-9]{36}\b"},
+    {"id": "pypi_token", "name": "PyPI Upload Token", "severity": "CRITICAL",
+     "regex": r"\bpypi-AgE[A-Za-z0-9_\-]{60,}"},
+
+    # Code hosting and work tools
+    {"id": "gitlab_pat", "name": "GitLab Personal Access Token", "severity": "CRITICAL",
+     "regex": r"\bglpat-[A-Za-z0-9_\-]{20,}(?:\.[0-9a-z.]+)?"},
+    {"id": "google_oauth_secret", "name": "Google OAuth Client Secret", "severity": "HIGH",
+     "regex": r"\bGOCSPX-[A-Za-z0-9_\-]{28}\b"},
+    {"id": "slack_app_token", "name": "Slack App-level Token", "severity": "CRITICAL",
+     "regex": r"\bxapp-[0-9]-[A-Z0-9]+-[0-9]+-[a-f0-9]{64}\b"},
+    {"id": "notion_token", "name": "Notion Integration Token", "severity": "CRITICAL",
+     "regex": r"\bntn_[A-Za-z0-9]{40,}\b"},
+    {"id": "linear_key", "name": "Linear API Key", "severity": "CRITICAL",
+     "regex": r"\blin_api_[A-Za-z0-9]{40}\b"},
+    {"id": "shopify_token", "name": "Shopify Access Token", "severity": "CRITICAL",
+     "regex": r"\bshp(?:at|ca|pa|ss)_[a-fA-F0-9]{32}\b"},
+
+    # Data platforms
+    {"id": "databricks_token", "name": "Databricks Token", "severity": "CRITICAL",
+     "regex": r"\bdapi[a-f0-9]{32}\b"},
+    {"id": "supabase_secret_key", "name": "Supabase Secret Key", "severity": "CRITICAL",
+     "regex": r"\bsb_secret_[A-Za-z0-9_\-]{20,}"},
+    {"id": "database_url", "name": "Database URL With Password", "severity": "HIGH", "db_url": True,
+     "regex": r"\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|rediss?|amqps?)(?:\+\w+)?://[^\s:/@'\"`<>]*:([^\s@/'\"`<>]{6,})@([\w.\-]+)"},
 
     # Docker
     {"id": "docker_hub_pat", "name": "Docker Hub PAT", "severity": "HIGH",
@@ -139,17 +174,52 @@ RULES = [
 
     # Telegram
     {"id": "telegram_bot_token", "name": "Telegram Bot Token", "severity": "CRITICAL",
-     "regex": r"\b[0-9]{8,12}:[A-Za-z0-9_\-]{35}\b"},
+     "regex": r"\b[0-9]{8,12}:AA[A-Za-z0-9_\-]{33}\b"},
 
     # Discord
-    {"id": "discord_bot_token", "name": "Discord Bot Token", "severity": "CRITICAL",
+    {"id": "discord_bot_token", "name": "Discord Bot Token", "severity": "CRITICAL", "mixed": True,
      "regex": r"\b[MN][A-Za-z0-9_-]{23}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,38}\b"},
     {"id": "discord_webhook", "name": "Discord Webhook", "severity": "HIGH",
      "regex": r"https://(?:canary\.|ptb\.)?discord(?:app)?\.com/api/webhooks/[0-9]{17,20}/[A-Za-z0-9_-]{60,}"},
 ]
 
 # Severity weight for risk scoring
-SEV_WEIGHT = {"CRITICAL": 30, "HIGH": 15, "MEDIUM": 8, "LOW": 3}
+SEV_WEIGHT = {"CRITICAL": 30, "HIGH": 15, "MEDIUM": 8, "LOW": 3, "INFO": 0}
+
+# Documentation and tests are full of strings with the shape of a key. These are shown as INFO and never
+# fail a scan. Being in a test folder is not enough: real keys get committed there too.
+PLACEHOLDER = re.compile(
+    r"example|placeholder|your[_-]?|change[_-]?me|dummy|sample|redacted|replace|insert|"
+    r"x{4,}|\*{3,}|\.{3}|123456|abcdef|(.)\1{5,}|(.{2,10}?)\2{2,}", re.I)
+_DB_DUMMY = re.compile(r"^(?:pass(?:word|wd)?\d*|secret|postgres|mysql|root|admin|user|test\w*|guest|\W*\$.*|\{.*|%.*|\[.*)$", re.I)
+_PEM_BODY = re.compile(r"(?:\s|\\[nr]|[\"'+,]|(?:Proc-Type|DEK-Info|Version|Comment):[^\n\\]*)*[A-Za-z0-9+/=]{40}")
+
+
+def _is_mixed(s):
+    return bool(re.search(r"[a-z]", s) and re.search(r"[A-Z]", s) and re.search(r"[0-9]", s))
+
+
+def _entropy(s):
+    return -sum(n / len(s) * math.log(n / len(s), 2) for n in (s.count(c) for c in set(s)))
+
+
+def _judge(rule, m, text):
+    """None: not this kind of secret at all. "INFO": the right shape, but plainly a stand-in. Else the severity."""
+    value = next((g for g in reversed(m.groups()) if g), None) or m.group(0)
+    if rule.get("file_needs") and not re.search(rule["file_needs"], text):
+        return None
+    if rule.get("pem"):
+        return rule["severity"] if _PEM_BODY.match(text, m.end()) else "INFO"
+    if rule.get("db_url"):
+        password, host = m.groups()
+        if "." not in host or host.startswith("127.") or host == "0.0.0.0":
+            return "INFO"  # a local or compose-internal database
+        return "INFO" if _DB_DUMMY.search(password) or PLACEHOLDER.search(password + " " + host) else rule["severity"]
+    if rule.get("mixed") and not _is_mixed(value):
+        return None
+    if rule.get("random") and (not re.search(r"[0-9]", value) or _entropy(value) < 3.5):
+        return None
+    return "INFO" if PLACEHOLDER.search(value) or len(set(value)) < 8 else rule["severity"]
 
 
 def _line_no(text, pos):
@@ -202,12 +272,15 @@ def scan(text):
                 if rule.get("context_terms"):
                     if not _has_context(text, m.start(), rule["context_terms"]):
                         continue
+                severity = _judge(rule, m, text)
+                if severity is None:
+                    continue
                 if masked is None:
                     masked = _mask(text)
                 findings.append({
                     "rule": rule["id"],
                     "name": rule["name"],
-                    "severity": rule["severity"],
+                    "severity": severity,
                     "line": _line_no(text, m.start()),
                     "matched": _redact(matched),
                     "context": _context(masked, m.start(), matched),
@@ -227,17 +300,16 @@ def scan(text):
     else:
         risk = "SAFE"
 
+    real = [f for f in findings if f["severity"] != "INFO"]
+    summary = ("%d possible secrets across %d rules" % (len(real), len(set(f["rule"] for f in real)))
+               if real else "No secrets detected")
+    if len(real) < len(findings):
+        summary += "; %d placeholders or examples" % (len(findings) - len(real))
     return {
         "risk_level": risk,
         "risk_score": score,
         "findings": findings,
-        "summary": (
-            "%d secrets found across %d rules" % (
-                len(findings),
-                len(set(f["rule"] for f in findings)),
-            )
-            if findings else "No secrets detected"
-        ),
+        "summary": summary,
     }
 
 
@@ -304,7 +376,7 @@ def format_report(result, path=None):
     lines = []
     risk = result["risk_level"]
     score = result["risk_score"]
-    icons = {"CRITICAL": "X", "HIGH": "!", "MEDIUM": "*", "LOW": ".", "SAFE": "OK"}
+    icons = {"INFO": "i", "CRITICAL": "X", "HIGH": "!", "MEDIUM": "*", "LOW": ".", "SAFE": "OK"}
     icon = icons.get(risk, "?")
     header = "[%s] RISK: %s (score %d/100)" % (icon, risk, score)
     if path:
@@ -393,6 +465,9 @@ def scan_tree(path, allowed=None):
 
 def cli(argv):
     """Exit codes: 0 nothing HIGH or above, 2 a HIGH or CRITICAL secret, 1 nothing could be scanned."""
+    for stream in (sys.stdout, sys.stderr):  # a Windows pipe is cp1252: a non-Latin path would crash the report
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     import argparse
     ap = argparse.ArgumentParser(prog="secrets-audit", description="Find leaked credentials in files. "
                                  "Without arguments this is an MCP server on stdio.")

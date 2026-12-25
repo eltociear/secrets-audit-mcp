@@ -27,7 +27,7 @@ jobs:
           assert init['result']['serverInfo']['name']=='secrets-audit', init
           tools = call('tools/list',i=2)['result']['tools']
           assert {'scan','scan_file','scan_directory'} <= {t['name'] for t in tools}
-          r = call('tools/call',{'name':'scan','arguments':{'content':'AKIAIOSFODNN7EXAMPLE'}},i=3)
+          r = call('tools/call',{'name':'scan','arguments':{'content':'AKIA'+'QWERTYUIOPASDFGH'}},i=3)
           assert 'CRITICAL' in r['result']['content'][0]['text']
           print('OK')
           p.kill()

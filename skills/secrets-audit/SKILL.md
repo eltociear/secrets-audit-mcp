@@ -28,9 +28,10 @@ Exit codes: `0` nothing HIGH or above, `2` HIGH or CRITICAL found, `1` nothing c
 
 ## 2. Judge
 
-Matching is by shape, so test fixtures, documentation examples (`AKIAIOSFODNN7EXAMPLE`) and
-placeholders also match. Use the path, line and redacted text to tell them apart. If you cannot, ask
-the user.
+`INFO` means a placeholder or a documentation example (`AKIAIOSFODNN7EXAMPLE`); mention those in one
+line at most. Everything else is judged by shape, so made-up keys in tests also match. Use the path,
+line and redacted text to tell them apart, but do not dismiss a match only because it is in a test
+folder. If you cannot tell, ask the user.
 
 ## 3. Report
 

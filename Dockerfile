@@ -1,7 +1,7 @@
 FROM python:3.11-alpine
 
 LABEL org.opencontainers.image.title="secrets-audit-mcp"
-LABEL org.opencontainers.image.description="MCP server detecting leaked credentials. 39 provider rules, zero deps."
+LABEL org.opencontainers.image.description="MCP server detecting leaked credentials. 54 provider rules, zero deps."
 LABEL org.opencontainers.image.url="https://github.com/eltociear/secrets-audit-mcp"
 LABEL org.opencontainers.image.source="https://github.com/eltociear/secrets-audit-mcp"
 LABEL org.opencontainers.image.licenses="MIT"
