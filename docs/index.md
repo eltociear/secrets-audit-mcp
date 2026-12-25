@@ -46,11 +46,11 @@ Measured on 78,877 files from 42 popular repositories that were not used to adju
 
 | | 1.1.0 | 1.2.0 |
 |---|---|---|
-| HIGH or CRITICAL matches | 388 | 49 |
-| Files with one | 137 | 31 |
+| HIGH or CRITICAL matches | 388 | 58 |
+| Files with one | 137 | 33 |
 | Repositories with one | 13 of 42 | 9 of 42 |
 
-By path and redacted text, the 49 are nearly all realistic keys written for tests, and none looked like a
+By path and redacted text, the 58 are nearly all realistic keys written for tests or security write-ups, and none looked like a
 live leak. We did not test any of them. Being in a test folder does not lower a match, because real keys
 get committed there too.
 

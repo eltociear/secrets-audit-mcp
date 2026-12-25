@@ -205,7 +205,9 @@ def _entropy(s):
 
 def _judge(rule, m, text):
     """None: not this kind of secret at all. "INFO": the right shape, but plainly a stand-in. Else the severity."""
-    value = next((g for g in reversed(m.groups()) if g), None) or m.group(0)
+    # The secret is a long group if the rule has one (`aws_secret = "<this>"`), else the whole match.
+    # A short group is only a prefix alternative such as (AKIA|ASIA).
+    value = max((g for g in m.groups() if g and len(g) >= 16), key=len, default=m.group(0))
     if rule.get("file_needs") and not re.search(rule["file_needs"], text):
         return None
     if rule.get("pem"):

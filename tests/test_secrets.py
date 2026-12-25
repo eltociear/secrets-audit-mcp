@@ -50,21 +50,48 @@ class Judgement(unittest.TestCase):
     def sev(self, text):
         return {f["rule"]: f["severity"] for f in server.scan(text)["findings"]}
 
-    def test_real_shapes(self):
-        for rule, text in [
-            ("openai_key", "sk-proj-" + R[:48]), ("anthropic_key", "sk-ant-api03-" + R + R[::-1][:30]),
-            ("groq_key", "gsk_" + R[:52]), ("openrouter_key", "sk-or-v1-" + HEX),
-            ("gitlab_pat", "glpat-" + R[:20]), ("google_oauth_secret", "GOCSPX-" + R[:28]),
-            ("stripe_secret_key", "sk_" + "live_" + R[:30]), ("telegram_bot_token", "5829301746:AA" + R[:33]),
-            ("aws_secret_key", 'aws_secret_access_key = "%s"' % R[:40]), ("notion_token", "ntn_" + R[:46]),
-            ("supabase_secret_key", "sb_secret_" + R[:31]), ("pypi_token", "pypi-AgEIcHlwaS5vcmcC" + R),
-            ("database_url", "postgresql://app:" + R[:16] + "@db.acme-prod.net/main"),
-            ("rsa_private_key", PEM + "\n" + BODY), ("rsa_private_key", '"' + PEM + "\\n" + BODY + '"'),
-            ("generic_secret_assign", 'password = "%s"' % R[:24]),
-        ]:
-            got = self.sev(text)
-            self.assertIn(rule, got, text[:14])
-            self.assertNotEqual(got[rule], "INFO", text[:14])
+    def test_every_rule_fires_on_a_realistic_value(self):
+        """One made-up value per rule. A rule that calls it a placeholder would hide real leaks."""
+        pem = "-----BEGIN %s-----\n" + BODY
+        uuid = "0a9f3c1b-7ae0-5d28-46e1-c4b83f7920d6"
+        samples = {
+            "aws_access_key_id": "AKIA" + "Q7W2ERT9YUI4OPAS", "aws_secret_key": 'aws_secret_access_key = "%s"' % R[:40],
+            "gcp_api_key": "AIza" + R[:35],
+            "gcp_service_account": '{"type": "service_account", "private_key": "-----BEGIN PRIVATE KEY-----\\n%s"}' % BODY,
+            "github_pat": GH, "github_oauth": "gho_" + R[:36], "github_app": "ghs_" + R[:36],
+            "github_refresh": "ghr_" + R[:36], "github_fine_pat": "github_pat_" + (R + R[::-1])[:82],
+            "stripe_secret_key": "sk_" + "live_" + R[:30], "stripe_restricted_key": "rk_" + "live_" + R[:30],
+            "stripe_test_key": "sk_" + "test_" + R[:30],
+            "slack_bot_token": "xoxb-" + "5829301746-5829301747-" + R[:24],
+            "slack_user_token": "xoxp-" + "5829301746-5829301747-5829301748-" + R[:32],
+            "slack_webhook": "https://hooks.slack.com/services/" + "T0A9F3C1B/B7AE05D28/" + R[:24],
+            "slack_app_token": "xapp-1-" + "A0A9F3C1B-5829301746-" + HEX,
+            "openai_key": "sk-proj-" + R[:48], "anthropic_key": "sk-ant-api03-" + R + R[::-1][:30],
+            "huggingface_token": "hf_" + R[:34], "replicate_token": "r8_" + R[:37], "openrouter_key": "sk-or-v1-" + HEX,
+            "groq_key": "gsk_" + R[:52], "xai_key": "xai-" + (R + R[::-1])[:80], "perplexity_key": "pplx-" + R[:48],
+            "heroku_api_key": "HEROKU_API_KEY=" + uuid, "digitalocean_token": "dop_v1_" + HEX,
+            "cloudflare_api_token": "CF_API_TOKEN=" + R[:40], "twilio_sid": "AC" + HEX[:32],
+            "sendgrid_key": "SG." + R[:22] + "." + R[:43], "mailgun_key": "key-" + HEX[:32],
+            "rsa_private_key": pem % "RSA PRIVATE KEY", "ec_private_key": pem % "EC PRIVATE KEY",
+            "openssh_private": pem % "OPENSSH PRIVATE KEY", "pgp_private": pem % "PGP PRIVATE KEY BLOCK",
+            "generic_private_key": pem % "PRIVATE KEY", "ethereum_private_key": "PRIVATE_KEY=0x" + HEX,
+            "alchemy_api_key": "ALCHEMY_KEY=" + R[:32], "infura_project_id": "https://mainnet.infura.io/v3/" + HEX[:32],
+            "jwt_token": "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiI0MiJ9." + R[:43],
+            "generic_secret_assign": 'password = "%s"' % R[:24], "npm_token": "npm_" + R[:36],
+            "pypi_token": "pypi-AgEIcHlwaS5vcmcC" + R, "gitlab_pat": "glpat-" + R[:20],
+            "google_oauth_secret": "GOCSPX-" + R[:28], "notion_token": "ntn_" + R[:46], "linear_key": "lin_api_" + R[:40],
+            "shopify_token": "shpat_" + HEX[:32], "databricks_token": "dapi" + HEX[:32],
+            "supabase_secret_key": "sb_secret_" + R[:31],
+            "database_url": "postgresql://app:" + R[:16] + "@db.acme-prod.net/main",
+            "docker_hub_pat": "dckr_pat_" + R[:27], "telegram_bot_token": "5829301746:AA" + R[:33],
+            "discord_bot_token": "M" + R[:23] + "." + R[:6] + "." + R[:38],
+            "discord_webhook": "https://discord.com/api/webhooks/" + "582930174658293017/" + R + R[:8],
+        }
+        self.assertEqual(set(samples), {r["id"] for r in server.RULES})
+        for rule in server.RULES:
+            got = self.sev(samples[rule["id"]])
+            self.assertEqual(got.get(rule["id"]), rule["severity"], rule["id"])
+        self.assertEqual(self.sev('"-----BEGIN RSA PRIVATE KEY-----\\n%s"' % BODY), {"rsa_private_key": "HIGH"})
 
     def test_stand_ins_do_not_fail_a_scan(self):
         for text in ("AKIAIOSFODNN7EXAMPLE", "AIza" + "X" * 35, "sk-" + "abcdefghijklmnop1234567890ABCDEFGH",
